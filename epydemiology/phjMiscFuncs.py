@@ -436,6 +436,12 @@ def phjFindRegexNamedGroups(phjDF,
 
         # Continue with function if regex compiles
         else:
+            # Preserve original index (which may contain duplicate values) and
+            # work with a unique positional RangeIndex to avoid cartesian products
+            # during index-based joins.
+            phjOriginalIndex = phjDF.index
+            phjDF = phjDF.reset_index(drop = True)
+
             # Run the named-group regex as a single regex. (This may result in some matches being missed
             # if preceding mathces are found because grouped regexes cannot overlap.)
             if phjSeparateRegexGroups == False:
@@ -461,7 +467,7 @@ def phjFindRegexNamedGroups(phjDF,
                 # The argument to re.split looks for a literal pipe [and white space] followed by [a non-capturing look-ahead for]
                 # the (?=< , the beginning of a named group. It compiles each subpattern and uses the groupindex attribute to
                 # extract the name.
-                phjScratchDF = phjDF.loc[:,[phjDescriptorVarName]]
+                phjScratchDF = phjDF.loc[:,[phjDescriptorVarName]].copy()
 
                 for subpattern in re.split('\|\s*(?=\(\?P<)', phjNamedGroupRegexStr):
                     phjGroupRegex = re.compile(subpattern,flags = re.I|re.X)
@@ -491,7 +497,9 @@ def phjFindRegexNamedGroups(phjDF,
                 print('\n')
 
             # Create a new column that contains the name of the matched group for rows where a regex match was identified
-            phjScratchDF[phjMatchedGroupVarName] = np.nan
+            phjScratchDF[phjMatchedGroupVarName] = pd.Series(np.nan,
+                                                             index = phjScratchDF.index,
+                                                             dtype = object)
 
             for grp in phjGroupNamesList:
                 phjScratchDF.loc[(phjScratchDF[grp].notnull()) & (phjScratchDF[phjNumberMatchesVarName] == 1),phjMatchedGroupVarName] = grp
@@ -518,6 +526,9 @@ def phjFindRegexNamedGroups(phjDF,
             # Join phjScratchDF to original database
             phjDF = phjDF.join(phjScratchDF.loc[:,phjScratchDF.columns != phjDescriptorVarName],
                                        how = 'left')
+
+            # Restore original index on output dataframe
+            phjDF.index = phjOriginalIndex
 
             if phjPrintResults == True:
                 # Print samples of rows of dataframe
